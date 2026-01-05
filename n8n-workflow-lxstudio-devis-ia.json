@@ -1,0 +1,735 @@
+{
+  "name": "LX Studio - Agent IA Devis Automatisé",
+  "nodes": [
+    {
+      "parameters": {
+        "path": "quote-automation",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-trigger",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [250, 300],
+      "webhookId": "lxstudio-quote-automation"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.client_name }}",
+              "operation": "isNotEmpty"
+            },
+            {
+              "value1": "={{ $json.client_email }}",
+              "operation": "isNotEmpty"
+            },
+            {
+              "value1": "={{ $json.project_description }}",
+              "operation": "isNotEmpty"
+            }
+          ]
+        },
+        "combineOperation": "all"
+      },
+      "id": "validation-donnees",
+      "name": "Validation Données",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [450, 300]
+    },
+    {
+      "parameters": {
+        "resource": "chat",
+        "operation": "create",
+        "modelId": "gpt-4",
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "Tu es un expert en analyse de besoins clients pour une agence digitale (LX Studio).\n\nTon rôle :\n1. Analyser la demande client pour identifier :\n   - Clarté du besoin\n   - Informations manquantes critiques\n   - Incohérences (budget vs scope, délai vs complexité)\n   - Services réellement nécessaires\n\n2. Reformuler le besoin de manière professionnelle et structurée\n\n3. Évaluer :\n   - Complexité du projet (1-10)\n   - Estimation heures (réaliste)\n   - Red flags éventuels (budget irréaliste, demande floue, deadline impossible)\n\nRÈGLES :\n- Si plus de 2 informations critiques manquent → is_clear = false\n- Sois honnête sur la complexité (ne sous-estime pas)\n- Suggère UNIQUEMENT les services nécessaires (pas de upsell forcé)\n- Red flags communs : \"le plus vite possible\", \"petit budget\", \"comme Airbnb mais en mieux\"\n\nFORMAT DE SORTIE (JSON strict) :\n{\n  \"is_clear\": boolean,\n  \"needs_clarification\": boolean,\n  \"missing_info\": [string],\n  \"reformulated_need\": string,\n  \"suggested_services\": [string],\n  \"complexity_score\": number (1-10),\n  \"estimated_hours\": number,\n  \"red_flags\": [string]\n}\n\nAnalyse maintenant la demande client fournie."
+            },
+            {
+              "role": "user",
+              "content": "=Analyse ce besoin client :\nClient : {{ $json.client_name }} ({{ $json.company_name }})\nEmail : {{ $json.client_email }}\nProjet : {{ $json.project_description }}\nServices : {{ $json.services_requested }}\nBudget : {{ $json.budget_range }}\nDélai : {{ $json.deadline }}"
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.3,
+          "maxTokens": 1000,
+          "responseFormat": "json_object"
+        }
+      },
+      "id": "qualification-ia",
+      "name": "Qualification IA",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1.1,
+      "position": [650, 200],
+      "credentials": {
+        "openAiApi": {
+          "id": "1",
+          "name": "OpenAI Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ JSON.parse($json.choices[0].message.content).is_clear }}",
+              "value2": true
+            },
+            {
+              "value1": "={{ JSON.parse($json.choices[0].message.content).needs_clarification }}",
+              "value2": false
+            }
+          ]
+        },
+        "combineOperation": "all"
+      },
+      "id": "decision-besoin-clair",
+      "name": "Besoin Clair?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [850, 200]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Webhook Trigger').item.json.client_email }}",
+        "subject": "=Votre projet {{ $('Webhook Trigger').item.json.company_name }} - Précisions nécessaires",
+        "emailType": "html",
+        "message": "=<p>Bonjour {{ $('Webhook Trigger').item.json.client_name }},</p>\n\n<p>Merci pour votre demande concernant : <strong>{{ $('Webhook Trigger').item.json.project_description }}</strong></p>\n\n<p>Pour vous proposer un devis précis, j'aurais besoin de quelques précisions :</p>\n\n<ul>\n{{ JSON.parse($('Qualification IA').item.json.choices[0].message.content).missing_info.map(info => '<li>' + info + '</li>').join('\\n') }}\n</ul>\n\n<p>Pourriez-vous me répondre à ce mail avec ces informations ?</p>\n\n<p>Cordialement,<br>\nL'équipe LX Studio</p>",
+        "options": {}
+      },
+      "id": "email-demande-precisions",
+      "name": "Email Demande Précisions",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2,
+      "position": [1050, 400],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "2",
+          "name": "Gmail Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "chat",
+        "operation": "create",
+        "modelId": "gpt-4",
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "Tu es un commercial expert et calculateur de devis pour LX Studio (agence digitale).\n\nRÈGLES DE TARIFICATION :\n- Taux horaire de base : 60€/h\n- Design UI/UX : 70€/h\n- Développement complexe : 80€/h\n- SEO/Marketing : 65€/h\n- Formation/Support : 50€/h\n\nCOEFFICIENTS COMPLEXITÉ :\n- Simple (1-3) : Taux normal\n- Moyen (4-6) : +10%\n- Complexe (7-8) : +20%\n- Très complexe (9-10) : +30%\n\nSTRUCTURE DU DEVIS :\n1. Décompose en lignes de services claires\n2. Calcule chaque ligne (quantité × prix unitaire)\n3. Sous-total HT\n4. TVA 20%\n5. Total TTC\n\nAUTRES ÉLÉMENTS :\n- Conditions de paiement : Adapter selon montant (< 3000€ : 100% livraison ; > 3000€ : 30% acompte)\n- Validité : 30 jours\n- Délai de livraison : Basé sur heures estimées (40h/semaine de prod)\n- Notes : Inclusions importantes (ex: \"2 allers-retours de corrections inclus\")\n\nADAPTATION AU BUDGET CLIENT :\n- Si ton calcul dépasse le budget max du client de > 30% : propose une version optimisée\n- Si en dessous du budget min : ne monte pas artificiellement, reste juste\n\nFORMAT DE SORTIE (JSON strict) :\n{\n  \"quote_items\": [\n    {\n      \"service\": string,\n      \"description\": string,\n      \"quantity\": number,\n      \"unit_price\": number,\n      \"total\": number\n    }\n  ],\n  \"subtotal\": number,\n  \"tax_rate\": number,\n  \"tax_amount\": number,\n  \"total_ttc\": number,\n  \"payment_terms\": string,\n  \"validity_days\": number,\n  \"delivery_time\": string,\n  \"notes\": string\n}\n\nGénère maintenant le devis basé sur les informations fournies."
+            },
+            {
+              "role": "user",
+              "content": "=Génère un devis pour :\nClient : {{ $('Webhook Trigger').item.json.client_name }}\nSociété : {{ $('Webhook Trigger').item.json.company_name }}\nBesoin qualifié : {{ JSON.parse($('Qualification IA').item.json.choices[0].message.content).reformulated_need }}\nServices : {{ JSON.parse($('Qualification IA').item.json.choices[0].message.content).suggested_services.join(', ') }}\nComplexité : {{ JSON.parse($('Qualification IA').item.json.choices[0].message.content).complexity_score }}/10\nHeures estimées : {{ JSON.parse($('Qualification IA').item.json.choices[0].message.content).estimated_hours }}h\nBudget client : {{ $('Webhook Trigger').item.json.budget_range }}"
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.2,
+          "maxTokens": 2000,
+          "responseFormat": "json_object"
+        }
+      },
+      "id": "generation-devis-ia",
+      "name": "Génération Devis IA",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1.1,
+      "position": [1050, 200],
+      "credentials": {
+        "openAiApi": {
+          "id": "1",
+          "name": "OpenAI Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const now = new Date();\nconst year = now.getFullYear();\nconst month = String(now.getMonth() + 1).padStart(2, '0');\nconst day = String(now.getDate()).padStart(2, '0');\nconst random = Math.floor(Math.random() * 1000).toString().padStart(3, '0');\n\nconst quoteNumber = `LXS-${year}${month}${day}-${random}`;\n\nreturn {\n  json: {\n    quote_number: quoteNumber,\n    created_at: now.toISOString(),\n    ...items[0].json\n  }\n};"
+      },
+      "id": "generation-numero-devis",
+      "name": "Génération Numéro Devis",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1250, 200]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $env.GOOGLE_SHEETS_ID }}",
+          "mode": "id"
+        },
+        "sheetName": "Devis_Tracking",
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "quote_number": "={{ $json.quote_number }}",
+            "date_created": "={{ $json.created_at }}",
+            "client_name": "={{ $('Webhook Trigger').item.json.client_name }}",
+            "company": "={{ $('Webhook Trigger').item.json.company_name }}",
+            "email": "={{ $('Webhook Trigger').item.json.client_email }}",
+            "phone": "={{ $('Webhook Trigger').item.json.client_phone }}",
+            "amount_ttc": "={{ JSON.parse($('Génération Devis IA').item.json.choices[0].message.content).total_ttc }}",
+            "status": "envoyé",
+            "last_contact": "={{ $json.created_at }}",
+            "followup_count": "0",
+            "score": "tiède",
+            "notes": ""
+          }
+        },
+        "options": {}
+      },
+      "id": "stockage-google-sheets",
+      "name": "Stockage Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [1450, 200],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "3",
+          "name": "Google Sheets Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "chat",
+        "operation": "create",
+        "modelId": "gpt-3.5-turbo",
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "Tu rédiges l'email d'accompagnement d'un devis pour LX Studio.\n\nOBJECTIF :\n- Remercier le client pour sa demande\n- Mettre en valeur la compréhension de son besoin\n- Présenter le devis de manière attractive\n- Call-to-action clair\n- Ton professionnel mais chaleureux\n\nSTRUCTURE :\n1. Accroche personnalisée\n2. Rappel du besoin (reformulé)\n3. Présentation du devis (montant, délai, valeur)\n4. Invitation à échanger (répondre au mail ou RDV)\n5. Signature\n\nRÈGLES :\n- Maximum 150 mots\n- Aucun jargon technique inutile\n- Évite les superlatifs (\"exceptionnel\", \"incroyable\")\n- Mets en avant le ROI ou bénéfice business\n- Deadline implicite (validité 30j)\n\nFORMAT :\nTexte HTML (balises <p>, <strong>, <br>)\n\nRédige maintenant l'email."
+            },
+            {
+              "role": "user",
+              "content": "=Rédige un email d'envoi de devis pour :\nClient : {{ $('Webhook Trigger').item.json.client_name }}\nProjet : {{ JSON.parse($('Qualification IA').item.json.choices[0].message.content).reformulated_need }}\nMontant : {{ JSON.parse($('Génération Devis IA').item.json.choices[0].message.content).total_ttc }}€ TTC\nDélai : {{ JSON.parse($('Génération Devis IA').item.json.choices[0].message.content).delivery_time }}"
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.7,
+          "maxTokens": 500
+        }
+      },
+      "id": "generation-email-ia",
+      "name": "Génération Email IA",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1.1,
+      "position": [1650, 200],
+      "credentials": {
+        "openAiApi": {
+          "id": "1",
+          "name": "OpenAI Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Webhook Trigger').item.json.client_email }}",
+        "subject": "=Votre devis {{ $('Génération Numéro Devis').item.json.quote_number }} - LX Studio",
+        "emailType": "html",
+        "message": "={{ $json.choices[0].message.content }}",
+        "attachments": "devis",
+        "options": {
+          "attachmentsPropertyName": "={{ JSON.stringify({ data: JSON.stringify(JSON.parse($('Génération Devis IA').item.json.choices[0].message.content), null, 2), fileName: 'Devis_' + $('Génération Numéro Devis').item.json.quote_number + '.json', mimeType: 'application/json' }) }}"
+        }
+      },
+      "id": "envoi-email-devis",
+      "name": "Envoi Email Devis",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2,
+      "position": [1850, 200],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "2",
+          "name": "Gmail Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $('Webhook Trigger').item.json.client_phone }}",
+              "operation": "isNotEmpty"
+            }
+          ]
+        }
+      },
+      "id": "condition-whatsapp",
+      "name": "WhatsApp Disponible?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [2050, 200]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.twilio.com/2010-04-01/Accounts/{{ $env.TWILIO_ACCOUNT_SID }}/Messages.json",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "From",
+              "value": "whatsapp:+14155238886"
+            },
+            {
+              "name": "To",
+              "value": "=whatsapp:{{ $('Webhook Trigger').item.json.client_phone }}"
+            },
+            {
+              "name": "Body",
+              "value": "=Bonjour {{ $('Webhook Trigger').item.json.client_name }} 👋\n\nVotre devis {{ $('Génération Numéro Devis').item.json.quote_number }} vient d'être envoyé par email.\n\nMontant : {{ JSON.parse($('Génération Devis IA').item.json.choices[0].message.content).total_ttc }}€ TTC\nValidité : {{ JSON.parse($('Génération Devis IA').item.json.choices[0].message.content).validity_days }} jours\n\nDes questions ? Répondez directement ici !\n\nL'équipe LX Studio"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "envoi-whatsapp",
+      "name": "Envoi WhatsApp",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [2250, 100],
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "4",
+          "name": "Twilio Credentials"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "amount": 3,
+        "unit": "days"
+      },
+      "id": "wait-3-jours",
+      "name": "Wait 3 Jours",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1,
+      "position": [2450, 200],
+      "webhookId": "wait-j3"
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "filters": {
+          "from": "={{ $('Webhook Trigger').item.json.client_email }}",
+          "receivedAfter": "={{ $('Génération Numéro Devis').item.json.created_at }}"
+        },
+        "options": {
+          "limit": 10
+        }
+      },
+      "id": "check-reponse-client",
+      "name": "Check Réponse Client",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2,
+      "position": [2650, 200],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "2",
+          "name": "Gmail Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "number": [
+            {
+              "value1": "={{ $json.length }}",
+              "operation": "larger",
+              "value2": 0
+            }
+          ]
+        }
+      },
+      "id": "decision-reponse-recue",
+      "name": "Réponse Reçue?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [2850, 200]
+    },
+    {
+      "parameters": {
+        "resource": "chat",
+        "operation": "create",
+        "modelId": "gpt-4",
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "Tu analyses les réponses clients suite à l'envoi d'un devis.\n\nTON RÔLE :\n1. Classifier l'intention réelle du client\n2. Déterminer son \"score\" de maturité\n3. Identifier questions/objections\n4. Proposer une réponse adaptée\n5. Décider si intervention humaine nécessaire\n\nINTENTIONS POSSIBLES :\n- ready_to_sign : \"OK pour signer\", \"Parfait\", \"On valide\"\n- interested_with_questions : Questions techniques/délais/paiement\n- hesitating_price : \"C'est cher\", \"Budget serré\", \"Concurrent moins cher\"\n- hesitating_timing : \"Peut-être plus tard\", \"On vous recontacte\"\n- not_interested : \"Non merci\", \"On a trouvé ailleurs\"\n- asks_delay : \"Besoin de temps pour décider\"\n\nSCORES :\n- chaud : ready_to_sign, interested_with_questions\n- tiède : hesitating_*, asks_delay\n- froid : not_interested\n\nREQUIRES_HUMAN = TRUE si :\n- Score chaud (opportunité à conclure)\n- Objection complexe (prix, légal, garanties)\n- Demande de personnalisation importante\n- Ton agressif ou insatisfait\n\nRÉPONSE SUGGÉRÉE :\n- Chaud → Facilite la signature (lien contrat, propose RDV)\n- Tiède → Répond aux objections, apporte de la réassurance\n- Froid → Polie, porte ouverte pour plus tard\n\nFORMAT DE SORTIE (JSON strict) :\n{\n  \"intent\": string,\n  \"score\": string,\n  \"sentiment\": string (positive/neutral/negative),\n  \"questions\": [string],\n  \"concerns\": [string],\n  \"suggested_response\": string (texte email),\n  \"requires_human\": boolean,\n  \"next_action\": string\n}\n\nAnalyse maintenant la réponse client fournie."
+            },
+            {
+              "role": "user",
+              "content": "=Analyse cette réponse client :\n\nEmail original : [Devis {{ $('Génération Numéro Devis').item.json.quote_number }}]\nRéponse client : {{ $json.snippet }}\n\nDétermine l'intention et propose une action."
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.2,
+          "responseFormat": "json_object"
+        }
+      },
+      "id": "analyse-reponse-ia",
+      "name": "Analyse Réponse IA",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1.1,
+      "position": [3050, 100],
+      "credentials": {
+        "openAiApi": {
+          "id": "1",
+          "name": "OpenAI Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "chat",
+        "operation": "create",
+        "modelId": "gpt-3.5-turbo",
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "Tu rédiges une première relance courtoise suite à un devis envoyé il y a 3 jours.\n\nCONTEXTE :\n- Client n'a pas répondu\n- Première relance (non intrusif)\n- Objectif : rappeler gentiment + apporter de la valeur\n\nSTRUCTURE :\n1. Rappel contextuel du devis\n2. Question ouverte (\"Avez-vous eu le temps de consulter ?\")\n3. Apport de valeur (astuce, article, bénéfice métier)\n4. Proposition d'échange si questions\n5. Pas de pression\n\nRÈGLES :\n- Maximum 120 mots\n- Ton amical et professionnel\n- JAMAIS culpabilisant\n- Apporte un élément nouveau (pas juste \"relance\")\n\nFORMAT :\nTexte email (pas besoin HTML)\n\nRédige maintenant la relance."
+            },
+            {
+              "role": "user",
+              "content": "=Génère une première relance (J+3) pour :\nClient : {{ $('Webhook Trigger').item.json.client_name }}\nProjet : {{ JSON.parse($('Qualification IA').item.json.choices[0].message.content).reformulated_need }}\nDevis : {{ $('Génération Numéro Devis').item.json.quote_number }}\nMontant : {{ JSON.parse($('Génération Devis IA').item.json.choices[0].message.content).total_ttc }}€\n\nContexte : Aucune réponse depuis 3 jours.\nTon : Courtois, non pressant, apporteur de valeur."
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.6
+        }
+      },
+      "id": "generation-relance-1",
+      "name": "Génération Relance 1",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1.1,
+      "position": [3050, 300],
+      "credentials": {
+        "openAiApi": {
+          "id": "1",
+          "name": "OpenAI Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Webhook Trigger').item.json.client_email }}",
+        "subject": "=Re: Votre devis {{ $('Génération Numéro Devis').item.json.quote_number }}",
+        "emailType": "text",
+        "message": "={{ $json.choices[0].message.content }}",
+        "options": {}
+      },
+      "id": "envoi-relance-1",
+      "name": "Envoi Relance 1",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2,
+      "position": [3250, 300],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "2",
+          "name": "Gmail Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $env.GOOGLE_SHEETS_ID }}",
+          "mode": "id"
+        },
+        "sheetName": "Devis_Tracking",
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "followup_count": "1",
+            "last_contact": "={{ new Date().toISOString() }}",
+            "status": "relance_1"
+          }
+        },
+        "options": {
+          "lookupColumn": "quote_number",
+          "lookupValue": "={{ $('Génération Numéro Devis').item.json.quote_number }}"
+        }
+      },
+      "id": "update-sheets-relance-1",
+      "name": "Update Sheets Relance 1",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [3450, 300],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "3",
+          "name": "Google Sheets Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## 🎯 WORKFLOW LX STUDIO - AGENT IA DEVIS\n\n✅ FONCTIONNALITÉS INCLUSES :\n- Qualification automatique des besoins\n- Génération de devis intelligente\n- Envoi multicanal (Email + WhatsApp)\n- Relances automatiques J+3\n- Analyse des réponses clients\n- Tracking Google Sheets\n\n⚠️ VERSION SIMPLIFIÉE :\nCe workflow contient les nodes principaux.\nPour la version complète avec :\n- Relances 2 et 3 (J+7 et J+14)\n- Notifications équipe\n- Gestion des cas d'erreur\n→ Voir documentation complète : n8n-workflow-conception.md\n\n📋 PRÉREQUIS :\n1. Credentials OpenAI configurées\n2. Credentials Gmail OAuth2\n3. Google Sheet créé avec colonnes :\n   - quote_number, date_created, client_name, company, email, phone,\n     amount_ttc, status, last_contact, followup_count, score, notes\n4. Variables d'environnement :\n   - GOOGLE_SHEETS_ID\n   - TWILIO_ACCOUNT_SID (optionnel)\n\n🚀 DÉMARRAGE :\n1. Importer ce JSON dans n8n\n2. Configurer les credentials\n3. Activer le webhook\n4. Tester avec données exemple\n\n📚 DOCUMENTATION COMPLÈTE :\nVoir : n8n-workflow-conception.md"
+      },
+      "id": "note-documentation",
+      "name": "📖 Documentation",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [250, 100]
+    }
+  ],
+  "connections": {
+    "Webhook Trigger": {
+      "main": [
+        [
+          {
+            "node": "Validation Données",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validation Données": {
+      "main": [
+        [
+          {
+            "node": "Qualification IA",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Email Demande Précisions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Qualification IA": {
+      "main": [
+        [
+          {
+            "node": "Besoin Clair?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Besoin Clair?": {
+      "main": [
+        [
+          {
+            "node": "Génération Devis IA",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Email Demande Précisions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Génération Devis IA": {
+      "main": [
+        [
+          {
+            "node": "Génération Numéro Devis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Génération Numéro Devis": {
+      "main": [
+        [
+          {
+            "node": "Stockage Google Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Stockage Google Sheets": {
+      "main": [
+        [
+          {
+            "node": "Génération Email IA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Génération Email IA": {
+      "main": [
+        [
+          {
+            "node": "Envoi Email Devis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Envoi Email Devis": {
+      "main": [
+        [
+          {
+            "node": "WhatsApp Disponible?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "WhatsApp Disponible?": {
+      "main": [
+        [
+          {
+            "node": "Envoi WhatsApp",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Wait 3 Jours",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Envoi WhatsApp": {
+      "main": [
+        [
+          {
+            "node": "Wait 3 Jours",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait 3 Jours": {
+      "main": [
+        [
+          {
+            "node": "Check Réponse Client",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Réponse Client": {
+      "main": [
+        [
+          {
+            "node": "Réponse Reçue?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Réponse Reçue?": {
+      "main": [
+        [
+          {
+            "node": "Analyse Réponse IA",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Génération Relance 1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Génération Relance 1": {
+      "main": [
+        [
+          {
+            "node": "Envoi Relance 1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Envoi Relance 1": {
+      "main": [
+        [
+          {
+            "node": "Update Sheets Relance 1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [
+    {
+      "createdAt": "2025-01-05T12:00:00.000Z",
+      "updatedAt": "2025-01-05T12:00:00.000Z",
+      "id": "1",
+      "name": "LX Studio"
+    },
+    {
+      "createdAt": "2025-01-05T12:00:00.000Z",
+      "updatedAt": "2025-01-05T12:00:00.000Z",
+      "id": "2",
+      "name": "IA"
+    },
+    {
+      "createdAt": "2025-01-05T12:00:00.000Z",
+      "updatedAt": "2025-01-05T12:00:00.000Z",
+      "id": "3",
+      "name": "Devis"
+    }
+  ],
+  "triggerCount": 1,
+  "updatedAt": "2025-01-05T12:00:00.000Z",
+  "versionId": "1"
+}

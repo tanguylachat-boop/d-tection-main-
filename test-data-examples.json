@@ -1,0 +1,174 @@
+{
+  "description": "Exemples de données de test pour le workflow Agent IA Devis - LX Studio",
+  "usage": "Copiez-collez ces exemples dans le Manual Trigger ou envoyez-les au webhook pour tester différents scénarios",
+
+  "examples": [
+    {
+      "name": "Cas simple - Demande claire",
+      "data": {
+        "client_name": "Marie Dupont",
+        "client_email": "marie.dupont@exemple.fr",
+        "client_phone": "+33612345678",
+        "company_name": "Dupont Consulting",
+        "project_description": "Création d'un site web vitrine pour présenter nos services de conseil en stratégie. 5-6 pages, design moderne et professionnel.",
+        "services_requested": "Design, développement, hébergement",
+        "budget_range": "3000-5000€",
+        "deadline": "2 mois"
+      },
+      "expected_result": "Devis généré avec tarif dans la fourchette, email envoyé, ligne ajoutée au Google Sheet"
+    },
+
+    {
+      "name": "Cas complexe - Projet e-commerce",
+      "data": {
+        "client_name": "Thomas Martin",
+        "client_email": "t.martin@boutique-bio.fr",
+        "client_phone": "+33698765432",
+        "company_name": "La Boutique Bio",
+        "project_description": "Boutique en ligne pour vendre nos produits bio. Besoin de paiement sécurisé, gestion stock, espace client, newsletter. Environ 200 produits au départ.",
+        "services_requested": "E-commerce, design, développement, paiement en ligne, formation",
+        "budget_range": "8000-12000€",
+        "deadline": "3-4 mois"
+      },
+      "expected_result": "L'IA détecte la complexité élevée (score 8-9), applique coefficient +20-30%, propose un devis détaillé avec plusieurs lignes de services"
+    },
+
+    {
+      "name": "Cas ambigu - Informations manquantes",
+      "data": {
+        "client_name": "Sophie Bernard",
+        "client_email": "sophie.b@entreprise.com",
+        "client_phone": "",
+        "company_name": "Bernard & Associés",
+        "project_description": "On voudrait refaire notre site web, il est vieux",
+        "services_requested": "Un peu de tout",
+        "budget_range": "Pas défini",
+        "deadline": "Le plus vite possible"
+      },
+      "expected_result": "L'IA détecte needs_clarification=true, email de demande de précisions envoyé, workflow s'arrête en attendant réponse"
+    },
+
+    {
+      "name": "Cas budget serré - Red flag",
+      "data": {
+        "client_name": "Pierre Leroy",
+        "client_email": "p.leroy@startup-tech.io",
+        "client_phone": "+33645781234",
+        "company_name": "TechStart Innovation",
+        "project_description": "Application mobile type Uber mais pour les services à domicile. iOS et Android, géolocalisation temps réel, paiement intégré, notation, chat en direct.",
+        "services_requested": "Design app, développement iOS, développement Android, backend, API, hébergement",
+        "budget_range": "2000-3000€",
+        "deadline": "1 mois"
+      },
+      "expected_result": "L'IA détecte red_flags (budget irréaliste vs scope énorme, deadline impossible), peut proposer une version MVP réduite ou demander clarification sur les priorités"
+    },
+
+    {
+      "name": "Cas artisan - Simple et direct",
+      "data": {
+        "client_name": "Jean-Claude Moreau",
+        "client_email": "jc.moreau@plomberie-moreau.fr",
+        "client_phone": "+33678123456",
+        "company_name": "Plomberie Moreau",
+        "project_description": "Site vitrine simple pour ma plomberie. Présentation de l'entreprise, galerie photos de mes réalisations, formulaire de contact, mes coordonnées bien visibles.",
+        "services_requested": "Site web simple",
+        "budget_range": "1500-2500€",
+        "deadline": "Pas pressé, dans les 2-3 mois"
+      },
+      "expected_result": "Devis sobre et efficace, complexité faible (score 2-3), tarif en bas de la fourchette, ton du email adapté à un artisan (pas de jargon)"
+    },
+
+    {
+      "name": "Cas agence - Client B2B exigeant",
+      "data": {
+        "client_name": "Isabelle Rousseau",
+        "client_email": "i.rousseau@comstrat-agency.com",
+        "client_phone": "+33612987654",
+        "company_name": "ComStrat Agency",
+        "project_description": "Refonte de notre site d'agence de communication. Design haut de gamme, animations fluides, portfolio interactif, blog intégré, multilingue (FR/EN), optimisation SEO avancée.",
+        "services_requested": "Design premium, développement sur-mesure, SEO, copywriting, formation équipe",
+        "budget_range": "15000-20000€",
+        "deadline": "6 mois"
+      },
+      "expected_result": "Devis premium, ton professionnel et sophistiqué, mise en avant de l'expertise, plusieurs options possibles"
+    },
+
+    {
+      "name": "Cas sans téléphone - Email uniquement",
+      "data": {
+        "client_name": "Laura Petit",
+        "client_email": "laura.petit@freelance-design.com",
+        "client_phone": "",
+        "company_name": "Laura Petit Design",
+        "project_description": "Portfolio en ligne pour présenter mes créations graphiques. Galerie filtrable par catégorie, page à propos, formulaire contact.",
+        "services_requested": "Design, développement, hébergement",
+        "budget_range": "2000-3000€",
+        "deadline": "6 semaines"
+      },
+      "expected_result": "Workflow fonctionne normalement, pas de WhatsApp envoyé (branche IF false), uniquement email"
+    },
+
+    {
+      "name": "Cas maintenance - Service récurrent",
+      "data": {
+        "client_name": "François Garnier",
+        "client_email": "f.garnier@immobilier-garnier.fr",
+        "client_phone": "+33687654321",
+        "company_name": "Immobilier Garnier",
+        "project_description": "Nous avons déjà un site mais nous cherchons quelqu'un pour la maintenance mensuelle, les mises à jour de sécurité et l'ajout occasionnel de nouvelles annonces.",
+        "services_requested": "Maintenance, support technique",
+        "budget_range": "200-400€/mois",
+        "deadline": "Dès que possible"
+      },
+      "expected_result": "L'IA adapte le devis pour un service récurrent, propose un forfait mensuel plutôt qu'un projet one-shot"
+    },
+
+    {
+      "name": "Cas formation - Service non-web",
+      "data": {
+        "client_name": "Céline Dubois",
+        "client_email": "c.dubois@pme-services.fr",
+        "client_phone": "+33698123654",
+        "company_name": "PME Services Plus",
+        "project_description": "Formation pour mon équipe sur l'utilisation de WordPress et la création de contenu web. 5 personnes à former, niveau débutant.",
+        "services_requested": "Formation WordPress, support",
+        "budget_range": "1000-1500€",
+        "deadline": "1 mois"
+      },
+      "expected_result": "L'IA reconnaît un besoin de formation, propose un devis avec tarif formation/support (50€/h), calcul basé sur nombre de participants et heures"
+    },
+
+    {
+      "name": "Cas international - Client anglophone",
+      "data": {
+        "client_name": "John Smith",
+        "client_email": "john.smith@techcorp.com",
+        "client_phone": "+44123456789",
+        "company_name": "TechCorp Ltd",
+        "project_description": "Corporate website for our tech consulting firm. Modern design, case studies section, team presentation, contact forms.",
+        "services_requested": "Web design, development, hosting",
+        "budget_range": "5000-8000€",
+        "deadline": "3 months"
+      },
+      "expected_result": "L'IA détecte la langue anglaise et répond en anglais (si prompt adapté), sinon demande clarification sur la langue souhaitée"
+    }
+  ],
+
+  "notes": {
+    "personnalisation": "Remplacez les emails par vos vraies adresses de test pour recevoir les emails",
+    "securite": "Ne mettez jamais de vraies données clients dans ces tests",
+    "validation": "Après chaque test, vérifiez :\n  1. Email reçu\n  2. Ligne ajoutée au Google Sheet\n  3. Contenu du devis cohérent\n  4. Ton de l'email adapté",
+    "relances": "Pour tester les relances, réduisez temporairement les délais de Wait (ex: 3 minutes au lieu de 3 jours)"
+  },
+
+  "template_minimal": {
+    "client_name": "",
+    "client_email": "",
+    "client_phone": "",
+    "company_name": "",
+    "project_description": "",
+    "services_requested": "",
+    "budget_range": "",
+    "deadline": ""
+  }
+}
